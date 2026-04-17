@@ -2,15 +2,45 @@ const express = require('express');
 const app = express();
 const Recipe = require('./models/Recipe');
 const User = require('./models/User');
-const { generateTokens, verifyRefreshToken } = require('./utils/jwt');
+const { generateTokens, generateGoogleTokens, verifyRefreshToken, verifyAccessToken } = require('./utils/jwt');
 const { authenticate, hasRole } = require('./middleware/auth');
 const cors = require('cors');
+const passport = require('passport');
+const GoogleStrategy = require('passport-google-oauth20').Strategy;
 
 app.use(express.json());
 app.use(express.urlencoded());
 app.use(cors({
     origin: ['https://mifrontend.com', 'http://localhost:5173']
 }));
+app.use(passport.initialize());
+
+passport.use(new GoogleStrategy({
+    clientID: process.env.GOOGLE_CLIENT_ID,
+    clientSecret: process.env.GOOGLE_SECRET_ID,
+    callbackURL: "/auth/google/callback"
+}, async (accessToken, refreshToken, profile, done) => {
+    try {
+        const user = {
+            googleId: profile.id,
+            email: profile.emails?.[0]?.value,
+            name: profile.displayName,
+            picture: profile.photos?.[0]?.value,
+            provider: 'google'
+        };
+        return done(null, user);
+    } catch (err) {
+        return done(err, null);
+    }
+}))
+
+app.get('/auth/google', passport.authenticate('google', {scope: ['profile', 'email']}));
+
+app.get('/auth/google/callback', passport.authenticate('google', {session: false, failureRedirect: '/api/login'}),
+async (req, res) => {
+    const user = req.user;
+    res.send(generateGoogleTokens(user));
+})
 
 app.get('/pruebacors', (req, res) => {
     res.json({message: 'hola'});
